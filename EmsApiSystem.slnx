@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="EmsApiSystem.BLL/EmsApiSystem.BLL.csproj" />
-  <Project Path="EmsApiSystem.DAL/EmsApiSystem.DAL.csproj" />
-  <Project Path="EmsApiSystenm/EmsApiSystenm.PL.csproj" />
-</Solution>

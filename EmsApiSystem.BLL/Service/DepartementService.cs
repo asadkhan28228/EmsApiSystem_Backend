@@ -1,4 +1,5 @@
-﻿using EmsApiSystem.BLL.Dto.Department;
+﻿
+using EmsApiSystem.BLL.Dto.Department;
 using EmsApiSystem.DAL.Entities;
 using EMSBLL.Interfaces;
 using EMSDAL.Interfaces;
@@ -8,10 +9,14 @@ namespace EMSBLL.Services
     public class DepartmentService : IDepartmentService
     {
         private readonly IDepartmentRepository _repository;
+        private readonly IAuditService _auditService;
 
-        public DepartmentService(IDepartmentRepository repository)
+        public DepartmentService(
+            IDepartmentRepository repository,
+            IAuditService auditService)
         {
             _repository = repository;
+            _auditService = auditService;
         }
 
         public async Task<string> AddDepartmentAsync(AddDepartmentDto dto)
@@ -22,13 +27,16 @@ namespace EMSBLL.Services
             };
 
             await _repository.AddDepartmentAsync(department);
-
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Create",
+                "Department",
+                $"Department '{department.DepartmentName}' created.");
 
             return "Department Added Successfully";
         }
 
-        // Baaki methods baad me implement karenge
         public async Task<List<DepartmentDto>> GetAllDepartmentsAsync()
         {
             var departments = await _repository.GetAllDepartmentsAsync();
@@ -45,9 +53,7 @@ namespace EMSBLL.Services
             var department = await _repository.GetDepartmentByIdAsync(id);
 
             if (department == null)
-            {
                 return null;
-            }
 
             return new DepartmentDto
             {
@@ -61,14 +67,17 @@ namespace EMSBLL.Services
             var department = await _repository.GetDepartmentByIdAsync(dto.Id);
 
             if (department == null)
-            {
                 return "Department Not Found";
-            }
 
             department.DepartmentName = dto.DepartmentName;
 
             await _repository.UpdateDepartmentAsync(department);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Update",
+                "Department",
+                $"Department '{department.DepartmentName}' updated.");
 
             return "Department Updated Successfully";
         }
@@ -78,13 +87,17 @@ namespace EMSBLL.Services
             var department = await _repository.GetDepartmentByIdAsync(id);
 
             if (department == null)
-            {
-
                 return "Department Not Found";
-            }
+
+            string departmentName = department.DepartmentName;
 
             await _repository.DeleteDepartmentAsync(department);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Delete",
+                "Department",
+                $"Department '{departmentName}' deleted.");
 
             return "Department Deleted Successfully";
         }

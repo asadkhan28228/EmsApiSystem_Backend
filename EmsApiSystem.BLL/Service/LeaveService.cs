@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
+﻿
 using EmsApiSystem.BLL.Dto.Leave;
 using EmsApiSystem.DAL.Entities;
 using EMSBLL.Interfaces;
@@ -12,10 +9,14 @@ namespace EMSBLL.Services
     public class LeaveService : ILeaveService
     {
         private readonly ILeaveRepository _repository;
+        private readonly IAuditService _auditService;
 
-        public LeaveService(ILeaveRepository repository)
+        public LeaveService(
+            ILeaveRepository repository,
+            IAuditService auditService)
         {
             _repository = repository;
+            _auditService = auditService;
         }
 
         public async Task<string> ApplyLeaveAsync(AddLeaveDto dto)
@@ -31,6 +32,11 @@ namespace EMSBLL.Services
 
             await _repository.AddLeaveAsync(leave);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Create",
+                "Leave",
+                $"Leave application created for Employee ID {leave.EmployeeId}.");
 
             return "Leave Applied Successfully";
         }
@@ -82,6 +88,11 @@ namespace EMSBLL.Services
             await _repository.UpdateLeaveAsync(leave);
             await _repository.SaveChangesAsync();
 
+            await _auditService.AddAuditAsync(
+                "Update",
+                "Leave",
+                $"Leave ID {leave.Id} updated.");
+
             return "Leave Updated Successfully";
         }
 
@@ -94,6 +105,11 @@ namespace EMSBLL.Services
 
             await _repository.DeleteLeaveAsync(leave);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Delete",
+                "Leave",
+                $"Leave ID {id} deleted.");
 
             return "Leave Deleted Successfully";
         }
@@ -110,6 +126,11 @@ namespace EMSBLL.Services
             await _repository.UpdateLeaveAsync(leave);
             await _repository.SaveChangesAsync();
 
+            await _auditService.AddAuditAsync(
+                "Approve",
+                "Leave",
+                $"Leave ID {id} approved.");
+
             return "Leave Approved Successfully";
         }
 
@@ -124,6 +145,11 @@ namespace EMSBLL.Services
 
             await _repository.UpdateLeaveAsync(leave);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Reject",
+                "Leave",
+                $"Leave ID {id} rejected.");
 
             return "Leave Rejected Successfully";
         }

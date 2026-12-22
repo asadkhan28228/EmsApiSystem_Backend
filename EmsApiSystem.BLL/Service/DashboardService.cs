@@ -19,16 +19,46 @@ namespace EMSBLL.Services
         {
             var employees = await _repository.GetEmployeesAsync();
 
+            var departmentCounts =
+                await _repository.EmployeesPerDepartmentAsync();
+
             return new DashboardDto
             {
-                TotalEmployees = await _repository.TotalEmployeesAsync(),
-                TotalDepartments = await _repository.TotalDepartmentsAsync(),
-                TotalDesignations = await _repository.TotalDesignationsAsync(),
-                EmployeesOnLeave = await _repository.EmployeesOnLeaveAsync(),
-                PresentEmployees = await _repository.PresentEmployeesAsync(),
-                TodayAttendance = await _repository.TodayAttendanceAsync(),
-                TotalPayrolls = await _repository.TotalPayrollsAsync(),
+                TotalEmployees =
+                    await _repository.TotalEmployeesAsync(),
 
+                TotalDepartments =
+                    await _repository.TotalDepartmentsAsync(),
+
+                TotalDesignations =
+                    await _repository.TotalDesignationsAsync(),
+
+                EmployeesOnLeave =
+                    await _repository.EmployeesOnLeaveAsync(),
+
+                PresentEmployees =
+                    await _repository.PresentEmployeesAsync(),
+
+                TodayAttendance =
+                    await _repository.TodayAttendanceAsync(),
+
+                TotalPayrolls =
+                    await _repository.TotalPayrollsAsync(),
+
+                // New Employees This Month
+                NewEmployeesThisMonth =
+                    await _repository.NewEmployeesThisMonthAsync(),
+
+                // Employees Per Department
+                EmployeesPerDepartment = departmentCounts
+                    .Select(d => new DepartmentEmployeeCountDto
+                    {
+                        DepartmentId = d.DepartmentId,
+                        DepartmentName = d.DepartmentName,
+                        EmployeeCount = d.EmployeeCount
+                    }).ToList(),
+
+                // Employee Details
                 Employees = employees.Select(e => new EmployeeDto
                 {
                     Id = e.Id,

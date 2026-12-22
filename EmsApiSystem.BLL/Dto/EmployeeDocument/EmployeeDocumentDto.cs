@@ -15,4 +15,7 @@
     public long FileSize { get; set; }
 
     public DateTime UploadDate { get; set; }
+
+    // Profile Picture
+    public bool IsProfilePicture { get; set; }
 }

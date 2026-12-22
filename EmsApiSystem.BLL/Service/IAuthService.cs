@@ -1,4 +1,5 @@
-﻿using EmsApiSystem.BLL.Dto.Authentication;
+﻿
+using EmsApiSystem.BLL.Dto.Authentication;
 
 namespace EMSBLL.Interfaces
 {
@@ -10,14 +11,17 @@ namespace EMSBLL.Interfaces
 
         Task<AuthResponseDto?> RefreshTokenAsync(string refreshToken);
 
-        Task<string> ChangePasswordAsync(ChangePasswordDto dto);
+        Task<string> ChangePasswordAsync(
+            int userId, ChangePasswordDto dto);
 
         Task<string> UpdateProfileAsync(UpdateProfileDto dto);
 
         Task<string> LogoutAsync(string refreshToken);
 
-        Task<string> VerifyEmailAsync(string token);
+        Task<string> AssignRoleAsync(AssignRoleDto dto);
 
-        Task<string> ResendVerificationEmailAsync(string email);
+        Task<string> ForgotPasswordAsync(ForgotPasswordDto dto);
+
+        Task<string> ResetPasswordAsync(ResetPasswordDto dto);
     }
 }

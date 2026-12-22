@@ -19,7 +19,14 @@ namespace EmsApiSystem.BLL.Dto.Dashboard
 
         public int TotalPayrolls { get; set; }
 
-        public List<EmployeeDto> Employees { get; set; } = new();
+        // New Employees This Month
+        public int NewEmployeesThisMonth { get; set; }
 
+        // Employees Per Department
+        public List<DepartmentEmployeeCountDto>
+            EmployeesPerDepartment
+        { get; set; } = new();
+
+        public List<EmployeeDto> Employees { get; set; } = new();
     }
 }

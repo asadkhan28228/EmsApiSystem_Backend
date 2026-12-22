@@ -1,10 +1,11 @@
-﻿using Microsoft.AspNetCore.Identity;
+﻿
+using Microsoft.AspNetCore.Identity;
 
 namespace EMSBLL.Helpers
 {
     public class PasswordHasher
     {
-        private readonly PasswordHasher<object> _hasher = new();
+        private readonly Microsoft.AspNetCore.Identity.PasswordHasher<object> _hasher = new();
 
         public string HashPassword(string password)
         {
@@ -13,9 +14,19 @@ namespace EMSBLL.Helpers
 
         public bool VerifyPassword(string hash, string password)
         {
-            var result = _hasher.VerifyHashedPassword(null!, hash, password);
+            if (string.IsNullOrWhiteSpace(hash) ||
+                string.IsNullOrEmpty(password))
+            {
+                return false;
+            }
 
-            return result == PasswordVerificationResult.Success;
+            var result = _hasher.VerifyHashedPassword(
+                null!,
+                hash,
+                password
+            );
+
+            return result != PasswordVerificationResult.Failed;
         }
     }
 }

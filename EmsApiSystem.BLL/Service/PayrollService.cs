@@ -122,5 +122,24 @@ namespace EMSBLL.Services
 
             return "Payroll Deleted Successfully";
         }
+
+        // Get Logged-in Employee's Own Payrolls
+        public async Task<List<PayrollDto>> GetMyPayrollsAsync(int userId)
+        {
+            var payrolls = await _repository.GetPayrollsByUserIdAsync(userId);
+
+            return payrolls.Select(x => new PayrollDto
+            {
+                Id = x.Id,
+                EmployeeName = x.Employee!.FirstName + " " + x.Employee.LastName,
+                BasicSalary = x.BasicSalary,
+                Bonus = x.Bonus,
+                Allowance = x.Allowance,
+                Deduction = x.Deduction,
+                Tax = x.Tax,
+                NetSalary = x.NetSalary,
+                SalaryMonth = x.SalaryMonth
+            }).ToList();
+        }
     }
 }

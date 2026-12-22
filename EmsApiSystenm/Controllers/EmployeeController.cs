@@ -1,92 +1,200 @@
-﻿using EmsApiSystem.BLL.Dto.Employee;
+﻿
+using EmsApiSystem.BLL.Dto.Employee;
+using EmsApiSystem.BLL.Model;
 using EMSBLL.Interfaces;
+using EMSDAL.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-
 
 namespace EMSAPI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [Authorize]
+    [Authorize(Roles = Roles.Admin + "," + Roles.HR + "," + Roles.Employee)]
     public class EmployeeController : ControllerBase
-         {
+    {
+        private readonly IEmployeeService _service;
 
-                private readonly IEmployeeService _service;
-
-                public EmployeeController(IEmployeeService service)
-                {
-                   _service = service;
-                }       
-
-        [HttpPost]
-        [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> AddEmployee(AddEmployeeDto dto)
+        public EmployeeController(IEmployeeService service)
         {
-             var result = await _service.AddEmployeeAsync(dto);
-
-             return Ok(result);
+            _service = service;
         }
 
-            [HttpGet]
-            public async Task<IActionResult> GetAllEmployees()
-            {
-                 var result = await _service.GetAllEmployeesAsync();
+        // Add Employee - Admin and HR only
+        [HttpPost]
+        [Authorize(Roles = Roles.Admin + "," + Roles.HR)]
+        public async Task<IActionResult> AddEmployee(AddEmployeeDto dto)
+        {
+            var result = await _service.AddEmployeeAsync(dto);
 
-                 return Ok(result);
+            if (result != "Employee Added Successfully")
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result
+                });
             }
 
-
-        [HttpGet("{id}")]
-     
-        public async Task<IActionResult> GetEmployeeById(int id)
+            return Ok(new ApiResponse<object>
             {
-                 var result = await _service.GetEmployeeByIdAsync(id);
+                Success = true,
+                Message = result
+            });
+        }
+
+        // Get All Employees - All roles
+        [HttpGet]
+        public async Task<IActionResult> GetAllEmployees()
+        {
+            var result = await _service.GetAllEmployeesAsync();
+
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = "Employees retrieved successfully.",
+                Data = result
+            });
+        }
+
+        // Get Employee By ID - All roles
+        [HttpGet("{id}")]
+        public async Task<IActionResult> GetEmployeeById(int id)
+        {
+            if (id <= 0)
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "Valid Employee ID is required."
+                });
+            }
+
+            var result = await _service.GetEmployeeByIdAsync(id);
 
             if (result == null)
             {
-                return NotFound("Employee Not Found");
+                return NotFound(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "Employee Not Found"
+                });
             }
 
-            return Ok(result);
-            }
-
-         [HttpPut]
-        public async Task<IActionResult> UpdateEmployee(UpdateEmployeeDto dto)
-           
+            return Ok(new ApiResponse<object>
             {
-                var result = await _service.UpdateEmployeeAsync(dto);
+                Success = true,
+                Message = "Employee retrieved successfully.",
+                Data = result
+            });
+        }
 
-                 return Ok(result);
+        // Update Employee - Admin and HR only
+        [HttpPut]
+        [Authorize(Roles = Roles.Admin + "," + Roles.HR)]
+        public async Task<IActionResult> UpdateEmployee(UpdateEmployeeDto dto)
+        {
+            var result = await _service.UpdateEmployeeAsync(dto);
+
+            if (result == "Employee Not Found")
+            {
+                return NotFound(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result
+                });
             }
+
+            if (result != "Employee Updated Successfully")
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result
+                });
+            }
+
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = result
+            });
+        }
+
+        // Delete Employee - Admin and HR only
         [HttpDelete("{id}")]
-         public async Task<IActionResult> DeleteEmployee(int id)
-         {
+        [Authorize(Roles = Roles.Admin + "," + Roles.HR)]
+        public async Task<IActionResult> DeleteEmployee(int id)
+        {
+            if (id <= 0)
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "Valid Employee ID is required."
+                });
+            }
+
             var result = await _service.DeleteEmployeeAsync(id);
 
-            return Ok(result);
-         }
+            if (result == "Employee Not Found")
+            {
+                return NotFound(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result
+                });
+            }
 
-         [HttpGet("search")]
-        public async Task<IActionResult> SearchEmployees([FromQuery] EmployeeQueryDto dto)
-         {
+            if (result != "Employee Deleted Successfully")
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result
+                });
+            }
+
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = result
+            });
+        }
+
+        // Search Employees - All roles (read only)
+        [HttpGet("search")]
+        public async Task<IActionResult> SearchEmployees(
+            [FromQuery] EmployeeQueryDto dto)
+        {
             var result = await _service.SearchEmployeesAsync(dto);
 
-            return Ok(result);
-         }
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = "Employee search completed successfully.",
+                Data = result
+            });
+        }
 
+        // Employee Count - All roles (read only)
         [HttpGet("count")]
         public async Task<IActionResult> Count(
-              string? search,
-              int? departmentId,
-              int? designationId)
+            string? search,
+            int? departmentId,
+            int? designationId)
         {
             var total = await _service.GetEmployeeCountAsync(
                 search,
                 departmentId,
                 designationId);
 
-            return Ok(total);
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = "Employee count retrieved successfully.",
+                Data = total
+            });
         }
     }
 }

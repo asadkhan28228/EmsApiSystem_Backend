@@ -1,4 +1,5 @@
-﻿namespace EmsApiSystem.BLL.Models
+﻿
+namespace EmsApiSystem.BLL.Models
 {
     public class EmailSettings
     {

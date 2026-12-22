@@ -1,4 +1,6 @@
-﻿namespace EMSDAL.Entities
+﻿using EmsApiSystem.DAL.Entities;
+
+namespace EMSDAL.Entities
 {
     public class User
     {
@@ -12,11 +14,21 @@
 
         public bool IsActive { get; set; } = true;
 
-        public string Role { get; set; } = "Employee";
+        // Role Foreign Key
+        public int RoleId { get; set; } = 3;
 
-        public string? RefreshToken { get; set; }
+        // Role Navigation Property
+        public Role? UserRole { get; set; }
 
-        public DateTime? RefreshTokenExpiryDate { get; set; }
+        // Refresh Tokens Relationship
+        public ICollection<RefreshToken> RefreshTokens { get; set; }
+            = new List<RefreshToken>();
+
+        public Employee? Employee { get; set; }
+
+        public string? PasswordResetTokenHash { get; set; }
+
+        public DateTime? PasswordResetTokenExpiry { get; set; }
 
         public bool IsEmailVerified { get; set; } = false;
 

@@ -17,5 +17,7 @@ namespace EMSBLL.Interfaces
         Task<string> UpdatePayrollAsync(UpdatePayrollDto dto);
 
         Task<string> DeletePayrollAsync(int id);
+
+        Task<List<PayrollDto>> GetMyPayrollsAsync(int userId);
     }
 }

@@ -48,5 +48,13 @@ namespace EMSDAL.Repositories
         {
             await _context.SaveChangesAsync();
         }
+
+        public async Task<List<Payroll>> GetPayrollsByUserIdAsync(int userId)
+        {
+            return await _context.Payrolls
+                .Include(x => x.Employee)
+                .Where(x => x.Employee != null && x.Employee.UserId == userId)
+                .ToListAsync();
+        }
     }
 }

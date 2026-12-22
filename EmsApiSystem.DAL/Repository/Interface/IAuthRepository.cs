@@ -8,8 +8,6 @@ namespace EMSDAL.Interfaces
 
         Task AddUserAsync(User user);
 
-        Task<User?> GetUserByRefreshTokenAsync(string refreshToken);
-
         Task UpdateUserAsync(User user);
 
         Task<User?> GetUserByIdAsync(int id);
@@ -18,7 +16,17 @@ namespace EMSDAL.Interfaces
 
         Task<User?> GetUserByVerificationTokenAsync(string token);
 
-        
+        Task<Role?> GetRoleByNameAsync(string roleName);
 
+        // Refresh Token Methods
+
+        Task<RefreshToken?> GetRefreshTokenAsync(
+            string tokenHash);
+
+        Task AddRefreshTokenAsync(
+            RefreshToken refreshToken);
+
+        Task RevokeUserRefreshTokensAsync(
+            int userId);
     }
 }

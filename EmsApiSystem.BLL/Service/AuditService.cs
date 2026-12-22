@@ -1,4 +1,5 @@
-﻿using EMSBLL.Dto;
+﻿
+using EMSBLL.Dto;
 using EMSBLL.Interfaces;
 using EMSDAL.Entities;
 using EMSDAL.Interfaces;
@@ -8,27 +9,29 @@ namespace EMSBLL.Services
     public class AuditService : IAuditService
     {
         private readonly IAuditRepository _repository;
+        private readonly ICurrentUserService _currentUser;
 
-        public AuditService(IAuditRepository repository)
+        public AuditService(
+            IAuditRepository repository,
+            ICurrentUserService currentUser)
         {
             _repository = repository;
+            _currentUser = currentUser;
         }
 
         public async Task AddAuditAsync(
-            string userName,
             string action,
             string module,
-            string description,
-            string ipAddress)
+            string description)
         {
             AuditLog audit = new AuditLog
             {
-                UserName = userName,
+                UserName = _currentUser.UserName,
                 Action = action,
                 Module = module,
                 Description = description,
-                ActionDate = DateTime.Now,
-                IpAddress = ipAddress
+                ActionDate = DateTime.UtcNow,
+                IpAddress = _currentUser.IpAddress
             };
 
             await _repository.AddAsync(audit);

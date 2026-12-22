@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
+﻿
 using EmsApiSystem.BLL.Dto.Attendance;
 using EmsApiSystem.DAL.Entities;
 using EMSBLL.Interfaces;
@@ -12,16 +9,21 @@ namespace EMSBLL.Services
     public class AttendanceService : IAttendanceService
     {
         private readonly IAttendanceRepository _repository;
+        private readonly IAuditService _auditService;
 
-        public AttendanceService(IAttendanceRepository repository)
+        public AttendanceService(
+            IAttendanceRepository repository,
+            IAuditService auditService)
         {
             _repository = repository;
+            _auditService = auditService;
         }
 
         // Check In
         public async Task<string> CheckInAsync(CheckInDto dto)
         {
-            var todayAttendance = await _repository.GetTodayAttendanceAsync(dto.EmployeeId);
+            var todayAttendance =
+                await _repository.GetTodayAttendanceAsync(dto.EmployeeId);
 
             if (todayAttendance != null)
             {
@@ -39,13 +41,19 @@ namespace EMSBLL.Services
             await _repository.CheckInAsync(attendance);
             await _repository.SaveChangesAsync();
 
+            await _auditService.AddAuditAsync(
+                "Check In",
+                "Attendance",
+                $"Employee ID {dto.EmployeeId} checked in.");
+
             return "Check In Successful";
         }
 
         // Check Out
         public async Task<string> CheckOutAsync(int employeeId)
         {
-            var attendance = await _repository.GetTodayAttendanceAsync(employeeId);
+            var attendance =
+                await _repository.GetTodayAttendanceAsync(employeeId);
 
             if (attendance == null)
             {
@@ -64,6 +72,11 @@ namespace EMSBLL.Services
 
             await _repository.UpdateAttendanceAsync(attendance);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Check Out",
+                "Attendance",
+                $"Employee ID {employeeId} checked out.");
 
             return "Check Out Successful";
         }
@@ -88,7 +101,8 @@ namespace EMSBLL.Services
         // Employee Attendance
         public async Task<List<AttendanceDto>> GetEmployeeAttendanceAsync(int employeeId)
         {
-            var list = await _repository.GetEmployeeAttendanceAsync(employeeId);
+            var list =
+                await _repository.GetEmployeeAttendanceAsync(employeeId);
 
             return list.Select(x => new AttendanceDto
             {

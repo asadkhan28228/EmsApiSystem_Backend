@@ -1,6 +1,5 @@
-﻿
-
-using EmsApiSystem.DAL.Entities;
+﻿using EmsApiSystem.DAL.Entities;
+using EMSDAL.Entities;
 
 namespace EMSDAL.Interfaces
 {
@@ -20,7 +19,13 @@ namespace EMSDAL.Interfaces
 
         Task<int> TotalPayrollsAsync();
 
-      Task<List<Employee>> GetEmployeesAsync();
+        Task<List<Employee>> GetEmployeesAsync();
 
-}
+        // Employees Per Department
+        Task<List<DepartmentEmployeeCount>>
+            EmployeesPerDepartmentAsync();
+
+        // New Employees This Month
+        Task<int> NewEmployeesThisMonthAsync();
+    }
 }

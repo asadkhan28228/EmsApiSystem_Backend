@@ -1,15 +1,19 @@
 ﻿using System.Net;
-using System.Text.Json;
+using EmsApiSystem.BLL.Model;
 
 namespace EmsApiSystem.PL.Middleware
 {
     public class GlobalExceptionMiddleware
     {
         private readonly RequestDelegate _next;
+        private readonly ILogger<GlobalExceptionMiddleware> _logger;
 
-        public GlobalExceptionMiddleware(RequestDelegate next)
+        public GlobalExceptionMiddleware(
+            RequestDelegate next,
+            ILogger<GlobalExceptionMiddleware> logger)
         {
             _next = next;
+            _logger = logger;
         }
 
         public async Task Invoke(HttpContext context)
@@ -20,17 +24,53 @@ namespace EmsApiSystem.PL.Middleware
             }
             catch (Exception ex)
             {
-                context.Response.ContentType = "application/json";
-                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                _logger.LogError(ex, "An exception occurred.");
 
-                var response = new
+                if (context.Response.HasStarted)
                 {
-                    Success = false,
-                    Message = ex.Message
+                    throw;
+                }
+
+                context.Response.Clear();
+
+                var statusCode = ex switch
+                {
+                    KeyNotFoundException =>
+                        HttpStatusCode.NotFound,
+
+                    ArgumentException =>
+                        HttpStatusCode.BadRequest,
+
+                    UnauthorizedAccessException =>
+                        HttpStatusCode.Forbidden,
+
+                    _ => HttpStatusCode.InternalServerError
                 };
 
-                await context.Response.WriteAsync(
-                    JsonSerializer.Serialize(response));
+                context.Response.StatusCode = (int)statusCode;
+
+                var message = statusCode switch
+                {
+                    HttpStatusCode.NotFound =>
+                        "Requested resource was not found.",
+
+                    HttpStatusCode.BadRequest =>
+                        "Invalid request.",
+
+                    HttpStatusCode.Forbidden =>
+                        "Access denied.",
+
+                    _ => "An internal server error occurred."
+                };
+
+                var response = new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = message,
+                    Data = null
+                };
+
+                await context.Response.WriteAsJsonAsync(response);
             }
         }
     }

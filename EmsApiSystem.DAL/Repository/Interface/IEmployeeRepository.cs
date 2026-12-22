@@ -1,6 +1,5 @@
-﻿using EmsApiSystem.DAL.Entities;
-
-using Microsoft.EntityFrameworkCore;
+﻿
+using EmsApiSystem.DAL.Entities;
 
 namespace EMSDAL.Interfaces
 {
@@ -16,6 +15,10 @@ namespace EMSDAL.Interfaces
 
         Task DeleteEmployeeAsync(Employee employee);
 
+        // Find registered user and existing employee relationship
+        Task<EMSDAL.Entities.User?> GetUserByEmailForLinkingAsync(
+            string email);
+
         Task<int> GetEmployeeCountAsync(
             string? search,
             int? departmentId,
@@ -26,9 +29,10 @@ namespace EMSDAL.Interfaces
             int? departmentId,
             int? designationId,
             int pageNumber,
-            int pageSize);
+            int pageSize,
+            string sortBy,
+            string sortOrder);
+
         Task SaveChangesAsync();
-
-
     }
 }

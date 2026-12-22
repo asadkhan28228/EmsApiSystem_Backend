@@ -18,6 +18,8 @@ namespace EMSDAL.Interfaces
 
         Task DeletePayrollAsync(Payroll payroll);
 
+        Task<List<Payroll>> GetPayrollsByUserIdAsync(int userId);
+
         Task SaveChangesAsync();
     }
 }

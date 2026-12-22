@@ -1,4 +1,6 @@
-﻿using EMSBLL.Interfaces;
+﻿using EmsApiSystem.BLL.Model;
+using EMSBLL.Interfaces;
+using EMSDAL.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -6,7 +8,7 @@ namespace EmsApiSystem.PL.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [Authorize]
+    [Authorize(Roles = Roles.Admin)]
     public class AuditController : ControllerBase
     {
         private readonly IAuditService _auditService;
@@ -16,12 +18,21 @@ namespace EmsApiSystem.PL.Controllers
             _auditService = auditService;
         }
 
+        //=========================================
+        // Get All Audit Logs - Admin Only
+        //=========================================
+
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
             var result = await _auditService.GetAllAsync();
 
-            return Ok(result);
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = "Audit logs retrieved successfully.",
+                Data = result
+            });
         }
     }
 }

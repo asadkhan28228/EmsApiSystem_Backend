@@ -1,10 +1,15 @@
-﻿using EmsApiSystem.BLL.Dto.Authentication;
+﻿
+using EmsApiSystem.BLL.Dto.Authentication;
 using EmsApiSystem.BLL.Interfaces;
 using EMSBLL.Helpers;
 using EMSBLL.Interfaces;
+using EMSDAL.Constants;
 using EMSDAL.Entities;
 using EMSDAL.Interfaces;
-using EMSDAL.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace EMSBLL.Services
 {
@@ -14,17 +19,23 @@ namespace EMSBLL.Services
         private readonly PasswordHasher _passwordHasher;
         private readonly IJwtService _jwtService;
         private readonly IEmailService _emailService;
+        private readonly IAuditService _auditService;
+        private readonly IConfiguration _configuration;
 
         public AuthService(
             IAuthRepository repository,
             PasswordHasher passwordHasher,
             IJwtService jwtService,
-            IEmailService emailService)
+            IEmailService emailService,
+            IAuditService auditService,
+            IConfiguration configuration)
         {
             _repository = repository;
             _passwordHasher = passwordHasher;
             _jwtService = jwtService;
             _emailService = emailService;
+            _auditService = auditService;
+            _configuration = configuration;
         }
 
         //=========================================
@@ -32,50 +43,87 @@ namespace EMSBLL.Services
         //=========================================
         public async Task<string> RegisterAsync(RegisterDto dto)
         {
-            var existingUser = await _repository.GetUserByEmailAsync(dto.Email);
+            var email = dto.Email.Trim();
+
+            var existingUser =
+                await _repository.GetUserByEmailAsync(email);
 
             if (existingUser != null)
-            {
                 return "Email already exists";
-            }
-            var verificationToken = Guid.NewGuid().ToString("N");
+
+            var employeeRole =
+                await _repository.GetRoleByNameAsync(Roles.Employee)
+                ?? throw new InvalidOperationException(
+                    "Employee role is not configured.");
 
             User newUser = new User
             {
-                FullName = dto.FullName,
-                Email = dto.Email,
+                FullName = dto.FullName.Trim(),
+                Email = email,
                 PasswordHash = _passwordHasher.HashPassword(dto.Password),
                 IsActive = true,
-                Role = string.IsNullOrWhiteSpace(dto.Role)
-                    ? "Employee"
-                    : dto.Role ,
-
-                     EmailVerificationToken = verificationToken,
-
-                EmailVerificationTokenExpiry = DateTime.UtcNow.AddHours(24)
+                IsEmailVerified = true,
+                RoleId = employeeRole.Id,
+                UserRole = employeeRole
             };
 
             await _repository.AddUserAsync(newUser);
             await _repository.SaveChangesAsync();
 
-            var verificationLink = $"https://localhost:7001/api/Auth/verify-email?token={verificationToken}";
+            await _auditService.AddAuditAsync(
+                "Register",
+                "Authentication",
+                $"User '{newUser.Email}' registered.");
 
-            // Email Body
-            var emailBody = $@"
-            <h2>Employee Management System</h2>
-
-            <p>Hello {newUser.FullName},</p>
-
-            <p>Please verify your email.</p>
-
-            <a href='{verificationLink}'>Verify Email</a>";
-
-            // Send Email
-            await _emailService.SendEmailAsync(
-                newUser.Email,
-                "Verify Your Email",
-                emailBody);
             return "User Registered Successfully";
+        }
+
+        //=========================================
+        // Assign Role
+        //=========================================
+        public async Task<string> AssignRoleAsync(AssignRoleDto dto)
+        {
+            var allowedRoles = new[]
+            {
+                Roles.Admin,
+                Roles.HR,
+                Roles.Employee
+            };
+
+            var role = allowedRoles.FirstOrDefault(r =>
+                string.Equals(
+                    r,
+                    dto.Role?.Trim(),
+                    StringComparison.OrdinalIgnoreCase));
+
+            if (role == null)
+                return "Invalid Role";
+
+            var user = await _repository.GetUserByIdAsync(dto.UserId);
+
+            if (user == null)
+                return "User Not Found";
+
+            if (!user.IsActive)
+                return "User Account Is Inactive";
+
+            if (user.UserRole?.Name == Roles.Admin)
+                return "Existing Admin Role Cannot Be Changed";
+
+            var selectedRole =
+                await _repository.GetRoleByNameAsync(role)
+                ?? throw new InvalidOperationException(
+                    "Selected role is not configured.");
+
+            user.RoleId = selectedRole.Id;
+            user.UserRole = selectedRole;
+
+            await _repository.RevokeUserRefreshTokensAsync(user.Id);
+
+            await _repository.UpdateUserAsync(user);
+            await _repository.SaveChangesAsync();
+
+            return "Role Assigned Successfully";
         }
 
         //=========================================
@@ -83,99 +131,288 @@ namespace EMSBLL.Services
         //=========================================
         public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
         {
-            var user = await _repository.GetUserByEmailAsync(dto.Email);
+            var user =
+                await _repository.GetUserByEmailAsync(dto.Email.Trim());
 
-            if (user == null)
-            {
+            if (user == null || !user.IsActive)
                 return null;
-            }
 
-            if (!user.IsActive)
-            {
-                return null;
-            }
+            bool isPasswordValid =
+                _passwordHasher.VerifyPassword(
+                    user.PasswordHash,
+                    dto.Password);
 
-            bool isPasswordValid = _passwordHasher.VerifyPassword(user.PasswordHash,dto.Password);
             if (!isPasswordValid)
-            {
                 return null;
-            }
 
-            string accessToken = _jwtService.GenerateToken(user);
+            string accessToken =
+                _jwtService.GenerateToken(user);
+
+            await _repository.RevokeUserRefreshTokensAsync(user.Id);
 
             string refreshToken = GenerateRefreshToken();
 
-            user.RefreshToken = refreshToken;
+            var expiry = DateTime.UtcNow.AddDays(7);
 
-            user.RefreshTokenExpiryDate =DateTime.UtcNow.AddDays(7);
+            await _repository.AddRefreshTokenAsync(
+                new RefreshToken
+                {
+                    Token = HashResetToken(refreshToken),
+                    UserId = user.Id,
+                    ExpiryDate = expiry
+                });
 
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Login",
+                "Authentication",
+                $"User '{user.Email}' logged in.");
 
             return new AuthResponseDto
             {
                 Token = accessToken,
                 RefreshToken = refreshToken,
-                ExpiryDate =user.RefreshTokenExpiryDate.Value,
+                ExpiryDate = expiry,
                 FullName = user.FullName,
                 Email = user.Email,
-                Role = user.Role
+                Role = user.UserRole?.Name
+                    ?? throw new InvalidOperationException(
+                        "User role was not found.")
             };
+        }
+
+        //=========================================
+        // Hash Reset Token
+        //=========================================
+        private static string HashResetToken(string token)
+        {
+            return Convert.ToHexString(
+                SHA256.HashData(
+                    Encoding.UTF8.GetBytes(token)));
+        }
+
+        //=========================================
+        // Forgot Password - Send Email Link
+        //=========================================
+        public async Task<string> ForgotPasswordAsync(
+            ForgotPasswordDto dto)
+        {
+            var user = await _repository.GetUserByEmailAsync(
+                dto.Email.Trim());
+
+            const string message =
+                "If the account exists, a password reset email will be sent.";
+
+            if (user == null || !user.IsActive)
+                return message;
+
+            // Generate secure random token
+            var token = Convert.ToHexString(
+                RandomNumberGenerator.GetBytes(32));
+
+            // Save only token hash in database
+            user.PasswordResetTokenHash = HashResetToken(token);
+
+            // Token expires after 15 minutes
+            user.PasswordResetTokenExpiry =
+                DateTime.UtcNow.AddMinutes(15);
+
+            await _repository.UpdateUserAsync(user);
+            await _repository.SaveChangesAsync();
+
+            // Get MVC frontend URL from appsettings.json
+            var frontendBaseUrl =
+                _configuration["FrontendBaseUrl"];
+
+            if (string.IsNullOrWhiteSpace(frontendBaseUrl))
+            {
+                throw new InvalidOperationException(
+                    "FrontendBaseUrl is not configured in appsettings.json.");
+            }
+
+            // Create clickable reset link
+            var resetUrl =
+                $"{frontendBaseUrl.TrimEnd('/')}/Auth/ResetPassword" +
+                $"?email={Uri.EscapeDataString(user.Email)}" +
+                $"&token={Uri.EscapeDataString(token)}";
+
+            var safeName =
+                System.Net.WebUtility.HtmlEncode(user.FullName);
+
+            var emailBody = $@"
+                <!DOCTYPE html>
+                <html>
+                <body style='font-family:Arial,sans-serif;
+                             background-color:#f4f4f4;
+                             padding:20px;'>
+
+                    <div style='max-width:600px;
+                                margin:auto;
+                                background:white;
+                                padding:30px;
+                                border-radius:10px;'>
+
+                        <h2 style='color:#dc3545;'>
+                            Employee Management System
+                        </h2>
+
+                        <p>Hello {safeName},</p>
+
+                        <p>
+                            We received a request to reset your password.
+                        </p>
+
+                        <p>
+                            Click the button below to create a new password.
+                        </p>
+
+                        <div style='text-align:center;
+                                    margin:30px 0;'>
+
+                            <a href='{resetUrl}'
+                               style='background-color:#dc3545;
+                                      color:white;
+                                      padding:14px 25px;
+                                      text-decoration:none;
+                                      border-radius:5px;
+                                      display:inline-block;
+                                      font-weight:bold;'>
+
+                                Reset Password
+
+                            </a>
+                        </div>
+
+                        <p>
+                            This password reset link will expire
+                            after 15 minutes.
+                        </p>
+
+                        <p>
+                            If you did not request this password reset,
+                            you can safely ignore this email.
+                        </p>
+
+                        <hr />
+
+                        <p style='font-size:12px;color:#777;'>
+                            Employee Management System
+                        </p>
+
+                    </div>
+
+                </body>
+                </html>";
+
+            await _emailService.SendEmailAsync(
+                user.Email,
+                "Reset Your Password - Employee Management System",
+                emailBody);
+
+            return message;
+        }
+
+        //=========================================
+        // Reset Password
+        //=========================================
+        public async Task<string> ResetPasswordAsync(
+            ResetPasswordDto dto)
+        {
+            var user = await _repository.GetUserByEmailAsync(
+                dto.Email.Trim());
+
+            if (user == null || !user.IsActive)
+                return "Invalid or expired reset token";
+
+            if (string.IsNullOrWhiteSpace(
+                    user.PasswordResetTokenHash)
+                || !user.PasswordResetTokenExpiry.HasValue
+                || user.PasswordResetTokenExpiry.Value <= DateTime.UtcNow)
+            {
+                return "Invalid or expired reset token";
+            }
+
+            if (user.PasswordResetTokenHash !=
+                HashResetToken(dto.Token))
+            {
+                return "Invalid or expired reset token";
+            }
+
+            user.PasswordHash =
+                _passwordHasher.HashPassword(dto.NewPassword);
+
+            // Clear reset token after successful reset
+            user.PasswordResetTokenHash = null;
+            user.PasswordResetTokenExpiry = null;
+
+            // Revoke old refresh tokens
+            await _repository.RevokeUserRefreshTokensAsync(user.Id);
+
+            await _repository.UpdateUserAsync(user);
+            await _repository.SaveChangesAsync();
+
+            return "Password Reset Successfully";
         }
 
         //=========================================
         // Refresh Token
         //=========================================
-        public async Task<AuthResponseDto?> RefreshTokenAsync(string refreshToken)
+        public async Task<AuthResponseDto?> RefreshTokenAsync(
+            string refreshToken)
         {
             if (string.IsNullOrWhiteSpace(refreshToken))
+                return null;
+
+            var stored = await _repository.GetRefreshTokenAsync(
+                HashResetToken(refreshToken));
+
+            if (stored == null ||
+                stored.IsRevoked ||
+                !stored.User.IsActive ||
+                stored.ExpiryDate <= DateTime.UtcNow)
             {
                 return null;
             }
 
-            var user =
-                await _repository.GetUserByRefreshTokenAsync(
-                    refreshToken);
+            var user = stored.User;
 
-            if (user == null)
-            {
-                return null;
-            }
-
-            if (user.RefreshTokenExpiryDate == null)
-            {
-                return null;
-            }
-
-            if (user.RefreshTokenExpiryDate <= DateTime.UtcNow)
-            {
-                user.RefreshToken = null;
-                user.RefreshTokenExpiryDate = null;
-
-                await _repository.SaveChangesAsync();
-
-                return null;
-            }
-
-            string newAccessToken =
+            var accessToken =
                 _jwtService.GenerateToken(user);
 
-            string newRefreshToken =
-                GenerateRefreshToken();
+            var newToken = GenerateRefreshToken();
 
-            user.RefreshToken = newRefreshToken;
+            var expiry = DateTime.UtcNow.AddDays(7);
 
-            user.RefreshTokenExpiryDate =
-                DateTime.UtcNow.AddDays(7);
+            stored.IsRevoked = true;
 
-            await _repository.SaveChangesAsync();
+            await _repository.AddRefreshTokenAsync(
+                new RefreshToken
+                {
+                    Token = HashResetToken(newToken),
+                    UserId = user.Id,
+                    ExpiryDate = expiry
+                });
+
+            try
+            {
+                await _repository.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return null;
+            }
 
             return new AuthResponseDto
             {
-                Token = newAccessToken,
-                RefreshToken = newRefreshToken,ExpiryDate = user.RefreshTokenExpiryDate.Value,
+                Token = accessToken,
+                RefreshToken = newToken,
+                ExpiryDate = expiry,
                 FullName = user.FullName,
                 Email = user.Email,
-                Role = user.Role
+                Role = user.UserRole?.Name
+                    ?? throw new InvalidOperationException(
+                        "User role was not found.")
             };
         }
 
@@ -183,30 +420,49 @@ namespace EMSBLL.Services
         // Change Password
         //=========================================
         public async Task<string> ChangePasswordAsync(
+            int userId,
             ChangePasswordDto dto)
         {
-            var user =
-                await _repository.GetUserByEmailAsync(dto.Email);
+            var user = await _repository.GetUserByIdAsync(userId);
 
-            if (user == null)
-            {
+            if (user == null || !user.IsActive)
                 return "User Not Found";
+
+            if (string.IsNullOrWhiteSpace(dto.CurrentPassword) ||
+                string.IsNullOrWhiteSpace(dto.NewPassword))
+            {
+                return "Current and new passwords are required";
             }
 
-            bool isPasswordCorrect = _passwordHasher.VerifyPassword(user.PasswordHash,dto.CurrentPassword);
-
-            if (!isPasswordCorrect)
+            if (!_passwordHasher.VerifyPassword(
+                user.PasswordHash,
+                dto.CurrentPassword))
             {
                 return "Current Password is Incorrect";
             }
 
-            user.PasswordHash =_passwordHasher.HashPassword(dto.NewPassword);
+            if (_passwordHasher.VerifyPassword(
+                user.PasswordHash,
+                dto.NewPassword))
+            {
+                return "New Password Must Be Different";
+            }
 
-            // Password change ke baad purana refresh token remove
-            user.RefreshToken = null;
-            user.RefreshTokenExpiryDate = null;
+            user.PasswordHash =
+                _passwordHasher.HashPassword(dto.NewPassword);
 
+            user.PasswordResetTokenHash = null;
+            user.PasswordResetTokenExpiry = null;
+
+            await _repository.RevokeUserRefreshTokensAsync(user.Id);
+
+            await _repository.UpdateUserAsync(user);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Change Password",
+                "Authentication",
+                $"User ID {user.Id} changed password.");
 
             return "Password Changed Successfully";
         }
@@ -214,21 +470,19 @@ namespace EMSBLL.Services
         //=========================================
         // Update Profile
         //=========================================
-        public async Task<string> UpdateProfileAsync(UpdateProfileDto dto)
+        public async Task<string> UpdateProfileAsync(
+            UpdateProfileDto dto)
         {
             var user = await _repository.GetUserByIdAsync(dto.Id);
 
             if (user == null)
-            {
                 return "User Not Found";
-            }
 
-            var emailUser = await _repository.GetUserByEmailAsync(dto.Email);
+            var emailUser =
+                await _repository.GetUserByEmailAsync(dto.Email);
 
             if (emailUser != null && emailUser.Id != user.Id)
-            {
                 return "Email already exists";
-            }
 
             user.FullName = dto.FullName;
             user.Email = dto.Email;
@@ -242,27 +496,25 @@ namespace EMSBLL.Services
         //=========================================
         // Logout
         //=========================================
-        public async Task<string> LogoutAsync(
-            string refreshToken)
+        public async Task<string> LogoutAsync(string refreshToken)
         {
             if (string.IsNullOrWhiteSpace(refreshToken))
-            {
                 return "Invalid Refresh Token";
-            }
 
-            var user =
-                await _repository.GetUserByRefreshTokenAsync(
-                    refreshToken);
+            var stored = await _repository.GetRefreshTokenAsync(
+                HashResetToken(refreshToken));
 
-            if (user == null)
-            {
+            if (stored == null || stored.IsRevoked)
                 return "Invalid Refresh Token";
-            }
 
-            user.RefreshToken = null;
-            user.RefreshTokenExpiryDate = null;
+            stored.IsRevoked = true;
 
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Logout",
+                "Authentication",
+                $"User ID {stored.UserId} logged out.");
 
             return "Logout Successfully";
         }
@@ -272,121 +524,8 @@ namespace EMSBLL.Services
         //=========================================
         private string GenerateRefreshToken()
         {
-            return Guid.NewGuid().ToString();
+            return Convert.ToHexString(
+                RandomNumberGenerator.GetBytes(32));
         }
-
-        public async Task<string> VerifyEmailAsync(string token)
-        {
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                return "Verification token is required.";
-            }
-
-            var user =
-                await _repository
-                    .GetUserByVerificationTokenAsync(token);
-
-            if (user == null)
-            {
-                return "Invalid verification token.";
-            }
-
-            if (user.IsEmailVerified)
-            {
-                return "Email is already verified.";
-            }
-
-            if (!user.EmailVerificationTokenExpiry.HasValue)
-            {
-                return "Verification token expiry was not found.";
-            }
-
-            if (user.EmailVerificationTokenExpiry.Value <
-                DateTime.UtcNow)
-            {
-                return "Verification link has expired.";
-            }
-
-            user.IsEmailVerified = true;
-            user.EmailVerificationToken = null;
-            user.EmailVerificationTokenExpiry = null;
-
-            await _repository.UpdateUserAsync(user);
-            await _repository.SaveChangesAsync();
-
-            return "Email verified successfully. You can now login.";
-        }
-
-        public async Task<string>
-    ResendVerificationEmailAsync(string email)
-        {
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                return "Email is required.";
-            }
-
-            email = email.Trim().ToLower();
-
-            var user = await _repository.GetUserByEmailAsync(email);
-
-            if (user == null)
-            {
-                return "User not found.";
-            }
-
-            if (user.IsEmailVerified)
-            {
-                return "Email is already verified.";
-            }
-
-            var newToken =
-                Guid.NewGuid().ToString("N");
-
-            user.EmailVerificationToken = newToken;
-
-            user.EmailVerificationTokenExpiry =
-                DateTime.UtcNow.AddHours(24);
-
-            await _repository.UpdateUserAsync(user);
-            await _repository.SaveChangesAsync();
-
-            var verificationLink =
-                $"https://localhost:7233/api/Auth/verify-email?token={newToken}";
-
-                    var emailBody = $@"
-                <div style='font-family:Arial,sans-serif;'>
-                    <h2>Email Verification</h2>
-
-                    <p>Hello {user.FullName},</p>
-
-                    <p>
-                        Click the button below to verify your email.
-                    </p>
-
-                    <a href='{verificationLink}'
-                       style='display:inline-block;
-                              padding:12px 20px;
-                              background-color:#0d6efd;
-                              color:white;
-                              text-decoration:none;
-                              border-radius:5px;'>
-
-                        Verify Email
-                    </a>
-
-                    <p>
-                        This link will expire after 24 hours.
-                    </p>
-                </div>";
-
-            await _emailService.SendEmailAsync(
-                user.Email,
-                "Verify your EMS account",
-                emailBody);
-
-            return "Verification email sent successfully.";
-        }
-
-
     }
 }

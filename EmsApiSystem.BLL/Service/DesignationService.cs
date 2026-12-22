@@ -1,4 +1,5 @@
-﻿using EmsApiSystem.BLL.Dto.Designation;
+﻿
+using EmsApiSystem.BLL.Dto.Designation;
 using EmsApiSystem.DAL.Entities;
 using EMSBLL.Interfaces;
 using EMSDAL.Interfaces;
@@ -8,10 +9,14 @@ namespace EMSBLL.Services
     public class DesignationService : IDesignationService
     {
         private readonly IDesignationRepository _repository;
+        private readonly IAuditService _auditService;
 
-        public DesignationService(IDesignationRepository repository)
+        public DesignationService(
+            IDesignationRepository repository,
+            IAuditService auditService)
         {
             _repository = repository;
+            _auditService = auditService;
         }
 
         public async Task<string> AddDesignationAsync(AddDesignationDto dto)
@@ -24,6 +29,11 @@ namespace EMSBLL.Services
 
             await _repository.AddDesignationAsync(designation);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Create",
+                "Designation",
+                $"Designation '{designation.DesignationName}' created.");
 
             return "Designation Added Successfully";
         }
@@ -70,6 +80,11 @@ namespace EMSBLL.Services
             await _repository.UpdateDesignationAsync(designation);
             await _repository.SaveChangesAsync();
 
+            await _auditService.AddAuditAsync(
+                "Update",
+                "Designation",
+                $"Designation '{designation.DesignationName}' updated.");
+
             return "Designation Updated Successfully";
         }
 
@@ -80,8 +95,15 @@ namespace EMSBLL.Services
             if (designation == null)
                 return "Designation Not Found";
 
+            string designationName = designation.DesignationName;
+
             await _repository.DeleteDesignationAsync(designation);
             await _repository.SaveChangesAsync();
+
+            await _auditService.AddAuditAsync(
+                "Delete",
+                "Designation",
+                $"Designation '{designationName}' deleted.");
 
             return "Designation Deleted Successfully";
         }
