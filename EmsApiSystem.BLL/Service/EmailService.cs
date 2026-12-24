@@ -1,5 +1,4 @@
-﻿
-using EmsApiSystem.BLL.Interfaces;
+﻿using EmsApiSystem.BLL.Interfaces;
 using EmsApiSystem.BLL.Models;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -15,14 +14,6 @@ namespace EmsApiSystem.BLL.Services
         public EmailService(IOptions<EmailSettings> emailSettings)
         {
             _emailSettings = emailSettings.Value;
-
-            Console.WriteLine("========== SMTP DEBUG ==========");
-            Console.WriteLine($"Server: {_emailSettings.SmtpServer}");
-            Console.WriteLine($"Port: {_emailSettings.Port}");
-            Console.WriteLine($"Username: {_emailSettings.Username}");
-            Console.WriteLine($"Sender: {_emailSettings.SenderEmail}");
-            Console.WriteLine($"Password Length: {_emailSettings.Password?.Length ?? 0}");
-            Console.WriteLine("================================");
         }
 
         public async Task SendEmailAsync(
@@ -30,11 +21,13 @@ namespace EmsApiSystem.BLL.Services
             string subject,
             string htmlBody)
         {
-            if (string.IsNullOrWhiteSpace(_emailSettings.Username) ||
-                string.IsNullOrWhiteSpace(_emailSettings.Password))
+            if (string.IsNullOrWhiteSpace(_emailSettings.SmtpServer) ||
+                string.IsNullOrWhiteSpace(_emailSettings.Username) ||
+                string.IsNullOrWhiteSpace(_emailSettings.Password) ||
+                string.IsNullOrWhiteSpace(_emailSettings.SenderEmail))
             {
                 throw new InvalidOperationException(
-                    "Email username or password is missing.");
+                    "Email settings are incomplete. Check your email configuration.");
             }
 
             var email = new MimeMessage();

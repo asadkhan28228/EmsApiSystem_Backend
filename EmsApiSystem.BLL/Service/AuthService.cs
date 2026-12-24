@@ -1,5 +1,4 @@
-﻿
-using EmsApiSystem.BLL.Dto.Authentication;
+﻿using EmsApiSystem.BLL.Dto.Authentication;
 using EmsApiSystem.BLL.Interfaces;
 using EMSBLL.Helpers;
 using EMSBLL.Interfaces;
@@ -198,40 +197,49 @@ namespace EMSBLL.Services
         public async Task<string> ForgotPasswordAsync(
             ForgotPasswordDto dto)
         {
-            var user = await _repository.GetUserByEmailAsync(
-                dto.Email.Trim());
-
             const string message =
                 "If the account exists, a password reset email will be sent.";
 
+            if (dto == null ||
+                string.IsNullOrWhiteSpace(dto.Email))
+            {
+                return message;
+            }
+
+            var email = dto.Email.Trim();
+
+            var user =
+                await _repository.GetUserByEmailAsync(email);
+
+            // Same response for existing and non-existing accounts.
+            // This prevents email/account enumeration.
             if (user == null || !user.IsActive)
                 return message;
 
-            // Generate secure random token
-            var token = Convert.ToHexString(
-                RandomNumberGenerator.GetBytes(32));
-
-            // Save only token hash in database
-            user.PasswordResetTokenHash = HashResetToken(token);
-
-            // Token expires after 15 minutes
-            user.PasswordResetTokenExpiry =
-                DateTime.UtcNow.AddMinutes(15);
-
-            await _repository.UpdateUserAsync(user);
-            await _repository.SaveChangesAsync();
-
-            // Get MVC frontend URL from appsettings.json
             var frontendBaseUrl =
                 _configuration["FrontendBaseUrl"];
 
             if (string.IsNullOrWhiteSpace(frontendBaseUrl))
             {
                 throw new InvalidOperationException(
-                    "FrontendBaseUrl is not configured in appsettings.json.");
+                    "FrontendBaseUrl is not configured.");
             }
 
-            // Create clickable reset link
+            // Generate a cryptographically secure random token.
+            var token = Convert.ToHexString(
+                RandomNumberGenerator.GetBytes(32));
+
+            // Store only the SHA256 hash in the database.
+            user.PasswordResetTokenHash =
+                HashResetToken(token);
+
+            // Reset link expires after 15 minutes.
+            user.PasswordResetTokenExpiry =
+                DateTime.UtcNow.AddMinutes(15);
+
+            await _repository.UpdateUserAsync(user);
+            await _repository.SaveChangesAsync();
+
             var resetUrl =
                 $"{frontendBaseUrl.TrimEnd('/')}/Auth/ResetPassword" +
                 $"?email={Uri.EscapeDataString(user.Email)}" +
@@ -239,6 +247,9 @@ namespace EMSBLL.Services
 
             var safeName =
                 System.Net.WebUtility.HtmlEncode(user.FullName);
+
+            var safeResetUrl =
+                System.Net.WebUtility.HtmlEncode(resetUrl);
 
             var emailBody = $@"
                 <!DOCTYPE html>
@@ -270,7 +281,7 @@ namespace EMSBLL.Services
                         <div style='text-align:center;
                                     margin:30px 0;'>
 
-                            <a href='{resetUrl}'
+                            <a href='{safeResetUrl}'
                                style='background-color:#dc3545;
                                       color:white;
                                       padding:14px 25px;
@@ -278,9 +289,7 @@ namespace EMSBLL.Services
                                       border-radius:5px;
                                       display:inline-block;
                                       font-weight:bold;'>
-
                                 Reset Password
-
                             </a>
                         </div>
 
@@ -305,10 +314,25 @@ namespace EMSBLL.Services
                 </body>
                 </html>";
 
-            await _emailService.SendEmailAsync(
-                user.Email,
-                "Reset Your Password - Employee Management System",
-                emailBody);
+            try
+            {
+                await _emailService.SendEmailAsync(
+                    user.Email,
+                    "Reset Your Password - Employee Management System",
+                    emailBody);
+            }
+            catch
+            {
+                // If email delivery fails, invalidate the saved token.
+                user.PasswordResetTokenHash = null;
+                user.PasswordResetTokenExpiry = null;
+
+                await _repository.UpdateUserAsync(user);
+                await _repository.SaveChangesAsync();
+
+                // Do not expose SMTP details to the client.
+                return message;
+            }
 
             return message;
         }
@@ -319,6 +343,14 @@ namespace EMSBLL.Services
         public async Task<string> ResetPasswordAsync(
             ResetPasswordDto dto)
         {
+            if (dto == null ||
+                string.IsNullOrWhiteSpace(dto.Email) ||
+                string.IsNullOrWhiteSpace(dto.Token) ||
+                string.IsNullOrWhiteSpace(dto.NewPassword))
+            {
+                return "Invalid or expired reset token";
+            }
+
             var user = await _repository.GetUserByEmailAsync(
                 dto.Email.Trim());
 
@@ -333,24 +365,42 @@ namespace EMSBLL.Services
                 return "Invalid or expired reset token";
             }
 
-            if (user.PasswordResetTokenHash !=
-                HashResetToken(dto.Token))
+            var enteredTokenHash =
+                HashResetToken(dto.Token);
+
+            // Compare token hashes in constant time.
+            var storedHashBytes =
+                Convert.FromHexString(user.PasswordResetTokenHash);
+
+            var enteredHashBytes =
+                Convert.FromHexString(enteredTokenHash);
+
+            if (!CryptographicOperations.FixedTimeEquals(
+                    storedHashBytes,
+                    enteredHashBytes))
             {
                 return "Invalid or expired reset token";
             }
 
+            // Hash and update the new password.
             user.PasswordHash =
                 _passwordHasher.HashPassword(dto.NewPassword);
 
-            // Clear reset token after successful reset
+            // Token can only be used once.
             user.PasswordResetTokenHash = null;
             user.PasswordResetTokenExpiry = null;
 
-            // Revoke old refresh tokens
+            // Revoke all existing refresh tokens.
             await _repository.RevokeUserRefreshTokensAsync(user.Id);
 
             await _repository.UpdateUserAsync(user);
             await _repository.SaveChangesAsync();
+
+            // Add audit record after successful password reset.
+            await _auditService.AddAuditAsync(
+                "Reset Password",
+                "Authentication",
+                $"User ID {user.Id} reset their password.");
 
             return "Password Reset Successfully";
         }
