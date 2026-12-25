@@ -194,147 +194,138 @@ namespace EMSBLL.Services
         //=========================================
         // Forgot Password - Send Email Link
         //=========================================
+        //=========================================
+        // Forgot Password - Send 5 Digit OTP
+        //=========================================
         public async Task<string> ForgotPasswordAsync(
             ForgotPasswordDto dto)
         {
             const string message =
-                "If the account exists, a password reset email will be sent.";
+                "If the account exists, a password reset code will be sent.";
 
-            if (dto == null ||
-                string.IsNullOrWhiteSpace(dto.Email))
-            {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Email))
                 return message;
-            }
 
-            var email = dto.Email.Trim();
+            var user = await _repository.GetUserByEmailAsync(
+                dto.Email.Trim());
 
-            var user =
-                await _repository.GetUserByEmailAsync(email);
-
-            // Same response for existing and non-existing accounts.
-            // This prevents email/account enumeration.
             if (user == null || !user.IsActive)
                 return message;
 
-            var frontendBaseUrl =
-                _configuration["FrontendBaseUrl"];
+            // Generate a secure 5-digit OTP.
+            string otp = RandomNumberGenerator
+                .GetInt32(10000, 100000)
+                .ToString();
 
-            if (string.IsNullOrWhiteSpace(frontendBaseUrl))
-            {
-                throw new InvalidOperationException(
-                    "FrontendBaseUrl is not configured.");
-            }
+            // Store only the OTP hash.
+            user.PasswordResetTokenHash = HashResetToken(otp);
 
-            // Generate a cryptographically secure random token.
-            var token = Convert.ToHexString(
-                RandomNumberGenerator.GetBytes(32));
-
-            // Store only the SHA256 hash in the database.
-            user.PasswordResetTokenHash =
-                HashResetToken(token);
-
-            // Reset link expires after 15 minutes.
+            // OTP expires after 15 minutes.
             user.PasswordResetTokenExpiry =
                 DateTime.UtcNow.AddMinutes(15);
 
             await _repository.UpdateUserAsync(user);
             await _repository.SaveChangesAsync();
 
-            var resetUrl =
-                $"{frontendBaseUrl.TrimEnd('/')}/Auth/ResetPassword" +
-                $"?email={Uri.EscapeDataString(user.Email)}" +
-                $"&token={Uri.EscapeDataString(token)}";
-
             var safeName =
                 System.Net.WebUtility.HtmlEncode(user.FullName);
 
-            var safeResetUrl =
-                System.Net.WebUtility.HtmlEncode(resetUrl);
-
             var emailBody = $@"
-                <!DOCTYPE html>
-                <html>
-                <body style='font-family:Arial,sans-serif;
-                             background-color:#f4f4f4;
-                             padding:20px;'>
+        <div style='font-family:Arial,sans-serif;
+                    max-width:600px;
+                    margin:auto;
+                    padding:25px;
+                    background:#f8f9fa;
+                    border-radius:10px;'>
 
-                    <div style='max-width:600px;
-                                margin:auto;
-                                background:white;
-                                padding:30px;
-                                border-radius:10px;'>
+            <h2 style='color:#dc3545;'>
+                Employee Management System
+            </h2>
 
-                        <h2 style='color:#dc3545;'>
-                            Employee Management System
-                        </h2>
+            <p>Hello {safeName},</p>
 
-                        <p>Hello {safeName},</p>
+            <p>Your password reset verification code is:</p>
 
-                        <p>
-                            We received a request to reset your password.
-                        </p>
+            <div style='font-size:32px;
+                        font-weight:bold;
+                        letter-spacing:10px;
+                        color:#dc3545;
+                        background:white;
+                        padding:20px;
+                        text-align:center;
+                        border-radius:8px;'>
+                {otp}
+            </div>
 
-                        <p>
-                            Click the button below to create a new password.
-                        </p>
+            <p>This code will expire after 15 minutes.</p>
 
-                        <div style='text-align:center;
-                                    margin:30px 0;'>
-
-                            <a href='{safeResetUrl}'
-                               style='background-color:#dc3545;
-                                      color:white;
-                                      padding:14px 25px;
-                                      text-decoration:none;
-                                      border-radius:5px;
-                                      display:inline-block;
-                                      font-weight:bold;'>
-                                Reset Password
-                            </a>
-                        </div>
-
-                        <p>
-                            This password reset link will expire
-                            after 15 minutes.
-                        </p>
-
-                        <p>
-                            If you did not request this password reset,
-                            you can safely ignore this email.
-                        </p>
-
-                        <hr />
-
-                        <p style='font-size:12px;color:#777;'>
-                            Employee Management System
-                        </p>
-
-                    </div>
-
-                </body>
-                </html>";
+            <p>If you did not request a password reset,
+               please ignore this email.</p>
+        </div>";
 
             try
             {
                 await _emailService.SendEmailAsync(
                     user.Email,
-                    "Reset Your Password - Employee Management System",
+                    "Password Reset Verification Code",
                     emailBody);
             }
             catch
             {
-                // If email delivery fails, invalidate the saved token.
+                // Invalidate OTP if email delivery fails.
                 user.PasswordResetTokenHash = null;
                 user.PasswordResetTokenExpiry = null;
 
                 await _repository.UpdateUserAsync(user);
                 await _repository.SaveChangesAsync();
-
-                // Do not expose SMTP details to the client.
-                return message;
             }
 
             return message;
+        }
+
+        //=========================================
+        // Verify Password Reset OTP
+        //=========================================
+        public async Task<string> VerifyPasswordResetOtpAsync(
+            string email,
+            string otp)
+        {
+            if (string.IsNullOrWhiteSpace(email) ||
+                string.IsNullOrWhiteSpace(otp) ||
+                otp.Length != 5 ||
+                !otp.All(char.IsDigit))
+            {
+                return "Invalid or expired verification code";
+            }
+
+            var user = await _repository.GetUserByEmailAsync(
+                email.Trim());
+
+            if (user == null || !user.IsActive)
+                return "Invalid or expired verification code";
+
+            if (string.IsNullOrWhiteSpace(user.PasswordResetTokenHash) ||
+                !user.PasswordResetTokenExpiry.HasValue ||
+                user.PasswordResetTokenExpiry.Value <= DateTime.UtcNow)
+            {
+                return "Invalid or expired verification code";
+            }
+
+            var storedHash =
+                Convert.FromHexString(user.PasswordResetTokenHash);
+
+            var enteredHash =
+                Convert.FromHexString(HashResetToken(otp));
+
+            if (!CryptographicOperations.FixedTimeEquals(
+                storedHash,
+                enteredHash))
+            {
+                return "Invalid or expired verification code";
+            }
+
+            // Keep OTP temporarily so ResetPasswordAsync can verify it again.
+            return "OTP Verified Successfully";
         }
 
         //=========================================

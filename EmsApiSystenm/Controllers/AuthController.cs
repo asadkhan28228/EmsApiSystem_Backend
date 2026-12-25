@@ -320,7 +320,46 @@ namespace EMSAPI.Controllers
                 Data = null
             });
         }
+        //=========================================
+        // Verify Password Reset OTP
+        //=========================================
+        [HttpPost("verify-otp")]
+        [AllowAnonymous]
+        public async Task<IActionResult> VerifyPasswordResetOtp(
+            VerifyPasswordResetOtpDto dto)
+        {
+            if (dto == null ||
+                string.IsNullOrWhiteSpace(dto.Email) ||
+                string.IsNullOrWhiteSpace(dto.Otp))
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "Email and OTP are required.",
+                    Data = null
+                });
+            }
 
+            var result = await _authService
+                .VerifyPasswordResetOtpAsync(dto.Email, dto.Otp);
+
+            if (result != "OTP Verified Successfully")
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = result,
+                    Data = null
+                });
+            }
+
+            return Ok(new ApiResponse<object>
+            {
+                Success = true,
+                Message = result,
+                Data = null
+            });
+        }
         //=========================================
         // Reset Password
         //=========================================
